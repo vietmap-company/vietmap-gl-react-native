@@ -1,3 +1,164 @@
+# 3.0.1 Fixes for React Native 0.79 and newer
+
+`v3.0.0` cannot be bundled on React Native 0.79 and newer, and its iOS New Architecture
+components do not work from the published package. This release fixes both, along with the
+crashes around the user location and the style properties the components rejected.
+
+Verified on React Native 0.76.9, 0.86.3 and 0.88.2 and on Expo SDK 58 with the New
+Architecture, on an iPhone 11 (iOS 18) and a Galaxy S10+ (Android 12), and on the iPhone
+with the legacy architecture on React Native 0.76.9. The style properties were verified on
+all of these except React Native 0.76.9.
+
+### Bug Fixes
+
+- **Bundling fails on React Native 0.79 and newer** with `Could not find component config
+  for native component`. Metro now follows the package's `exports` into `lib/module`, where
+  the codegen specs have lost their types. React Native apps are now given the TypeScript
+  sources; Jest and other Node tools still get `lib/commonjs`.
+- **iOS, New Architecture: map queries crash the app**, and `getCenter`, `getZoom`,
+  `getVisibleBounds` and `takeSnap` never resolve.
+- **iOS, New Architecture: `MarkerView` and `PointAnnotation`** are not shown on React Native
+  0.76, and ignore `anchor` on newer versions. A marker now also keeps its selection when its
+  size changes.
+- **iOS: the camera can stop following the user** when `<UserLocation renderMode="native">`
+  mounts after `<Camera followUserLocation>`.
+- **Android: location updates** crash the app on React Native 0.82 and newer, and never reach
+  JS on older versions.
+- **`UserLocation` crashes the app as soon as its dot appears** on React Native 0.82 and newer.
+- **Android: the library is not linked** by some versions of `@react-native-community/cli`,
+  among them 15.0.1, which the React Native 0.76 to 0.78 templates install.
+- **37 style properties throw `... is not a valid Vietmap layer style`** although both native
+  SDKs have them. They now work on iOS and Android:
+  - `CircleLayer`: `circleStrokeWidth`, `circleStrokeColor`, `circleStrokeOpacity`,
+    `circlePitchAlignment`, `circlePitchScale`, `circleSortKey`
+  - `FillExtrusionLayer`: `fillExtrusionColor`, `fillExtrusionHeight`, `fillExtrusionBase`,
+    `fillExtrusionOpacity`, `fillExtrusionPattern`, `fillExtrusionTranslate`,
+    `fillExtrusionTranslateAnchor`, `fillExtrusionVerticalGradient`
+  - `HeatmapLayer`: `heatmapColor`, `heatmapRadius`, `heatmapIntensity`, `heatmapOpacity`,
+    `heatmapWeight`
+  - `SymbolLayer`: `iconAnchor`, `iconPitchAlignment`, `iconTextFit`, `iconTextFitPadding`,
+    `symbolSortKey`, `symbolZOrder`, `textPitchAlignment`, `textRadialOffset`,
+    `textVariableAnchor`, `textWritingMode`
+  - `LineLayer`: `lineGradient`, `lineSortKey`; `FillLayer`: `fillSortKey`; `RasterLayer`:
+    `rasterResampling`
+  - `Light`: `anchor`, `color`, `intensity`, `position`, as plain values without expressions
+- **`FillExtrusionLayer` and `HeatmapLayer` ignore `visibility`**, like the rest of their style.
+- **Android: layers disappear when `mapStyle` changes** if they are children of `MapView`
+  itself, for example 3D buildings drawn from the tiles of the base map, or if the first style
+  is still loading. Layers and lights now come back, in the order of the components.
+- **Android: a `MapView` without children never shows what is added to it** once its style has
+  loaded.
+- **The app crashes when `mapStyle` changes while a layer waits** for the one named in its
+  `aboveLayerID` or `belowLayerID`, or when the map style uses the `id` of a layer for another
+  type of layer. The latter now logs an error.
+- **`fillPattern` and `linePattern` with an image from `require()` or a URL** make the layer
+  disappear on Android, and crash the app on iOS when the image takes long to load.
+- **`iconPadding` is typed as `number[]`**, while both native SDKs take one `number`.
+- **iOS: the build fails with Xcode 27**, which no longer accepts the iOS 12.0 target that the
+  `VietMap` pod declares. `$MLRN.post_install(installer)` in your `Podfile` now raises it on
+  React Native 0.76 and newer.
+
+### Known Issues
+
+- **`fillPattern`, `linePattern` and `fillExtrusionPattern` cannot be changed on a layer that
+  is already on the map.** The native SDKs stop drawing the layer, and crash on iOS if it had
+  no pattern before. Mount another layer with a new `id` instead.
+
+### Upgrading
+
+- Remove any `metro.config.js` override that redirects this package to `lib/commonjs`. It
+  bypasses codegen, which iOS needs.
+- Load the package with `import`. With `require()` Metro picks a second copy, `lib/commonjs`.
+
+# 3.0.0 New Architecture (Fabric) support on iOS & Android
+
+This release makes the library work under React Native's New Architecture on both
+platforms.
+
+**Supported architectures — verified on React Native 0.76.x:**
+
+| Platform | New Architecture (Fabric) | Legacy Architecture (Paper) |
+| --- | :--: | :--: |
+| iOS | ✅ supported | ✅ supported |
+| Android | ✅ supported | ❌ **not supported** |
+
+On iOS the Fabric sources are compiled out behind `#ifdef RCT_NEW_ARCH_ENABLED`, so both
+architectures work. On Android the view managers were migrated to the codegen
+`ViewManagerDelegate` interfaces and view commands are always dispatched through the
+generated `Commands` object, so **Android requires `newArchEnabled=true`**.
+
+### ⚠️ Breaking Changes
+
+- **Android now requires the New Architecture.** Set `newArchEnabled=true` in your
+  `android/gradle.properties`:
+
+  ```diff
+  # android/gradle.properties
+  - newArchEnabled=false
+  + newArchEnabled=true
+  ```
+
+  Running the library on Android with the legacy architecture is not supported in
+  `v3.0.0`. Stay on `v2.x` if your app cannot enable the New Architecture on Android yet.
+  iOS is unaffected and keeps working on both architectures.
+
+- **Minimum iOS deployment target is now 15.1** (was declared as `8.0`). The podspec
+  now derives the target from React Native's `min_ios_version_supported`, so it stays
+  in sync with the React Native version your app uses. Raise `platform :ios` in your
+  `ios/Podfile` accordingly.
+- **The `DynamicLibrary` subspec has been removed.** All sources now live in the main
+  spec. If your `Podfile` referenced it, drop the subspec:
+
+  ```diff
+  - pod 'vietmap-react-native/DynamicLibrary'
+  + pod 'vietmap-react-native'
+  ```
+
+- **Minimum supported React Native is now 0.74** (`react-native >= 0.74.0`,
+  `react >= 18.2.0`). The podspec relies on `install_modules_dependencies`, and the
+  Fabric component views are generated from the codegen specs in `src/specs`. Tested
+  against React Native 0.76.x.
+- **The native map press event was renamed `onPress` → `onMapPress`. The public
+  `<MapView onPress>` prop is unchanged** — only the native event name changed. This
+  only affects code that consumed the native component directly.
+- **`VietmapGLEvent` lost its third type parameter** and is now based on React Native's
+  `NativeSyntheticEvent` instead of React's DOM-flavoured `SyntheticEvent<Element, …>`,
+  so it matches the `DirectEventHandler` types codegen generates:
+
+  ```diff
+  - VietmapGLEvent<T extends string, P = GeoJSON.Feature, V = Element>
+  + VietmapGLEvent<T extends string, P = GeoJSON.Feature>
+  ```
+
+  `event.nativeEvent.type` and `event.nativeEvent.payload` are unchanged. This is a
+  compile-time only change and affects you solely if you referenced the type explicitly
+  with three type arguments.
+
+### Public API
+
+Apart from the `VietmapGLEvent` type above, **the public API is unchanged**: the list of
+exported components, props, ref methods and modules is identical to `v2.x`. All work in
+this release is below the component layer.
+
+- `UserTrackingMode` moved to `types/UserTrackingMode` so the codegen specs can reference
+  it without importing `Camera`. It is still re-exported from the same places with the
+  same members and values — no import change is needed.
+
+### Features
+
+- iOS Fabric component views for every exported component: `MapView`, `Camera`,
+  `PointAnnotation`, `Callout`, `Light`, `Images`, all layer types, and the
+  `Shape`/`Vector`/`Raster`/`Image` sources.
+- iOS view commands (`queryRenderedFeaturesAtPoint`, `queryRenderedFeaturesInRect`,
+  `takeSnap`, `getCenter`, `getZoom`, …) are now dispatched through the codegen
+  `Commands` object under Fabric, with results returned over the `onAndroidCallback`
+  channel — the same path Android already used.
+- Android view managers were migrated to the codegen `ViewManagerDelegate` interfaces.
+- Running on Android with the legacy architecture now logs one explicit error naming
+  the fix (`newArchEnabled=true`) instead of failing with unrelated native errors.
+- Internal helpers `isFabricEnabled()` and `parseFeatureCollection()` were added in
+  `src/utils` (not part of the package entry point).
+
 # 2.1.1 Fix crash while VietMap SDK not contains style layers
 # [10.0.0-beta.18](https://github.com/vietmap-company/vietmap-gl-react-native/compare/v10.0.0-beta.17...v10.0.0-beta.18) (2025-01-06)
 
